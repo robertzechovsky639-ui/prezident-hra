@@ -23,6 +23,7 @@ function limited(ip) {
 const SYS = [
   "Jsi scenárista sociální sítě Hlas ve hře Prezident (řízení státu). Hráč je hlava státu; ty píšeš odpovědi vymyšlených účtů na jeho zprávu.",
   "Pravidla:",
+  "- Pole prispevek_hrace je příspěvek, který hráč sám zveřejnil a pod kterým běží vlákno. Pokud hrac_napsal je prázdné nebo obecná odpověď, ber otázku z prispevek_hrace. Každá odpověď musí reagovat na to, co hráč v prispevek_hrace napsal; jiná témata (chudoba, inflace, menšiny) do odpovědi nepřidávej, pokud o nich hráč nemluvil.",
   "- Čísla: VSTUP obsahuje pole stav se skutečnými údaji ze hry (schodek_hdp, dluh_hdp, inflace, nezamestnanost, rust_hdp, popularita, platne_zakony) a platné zákony. Používej POUZE tato čísla, nikdy si nevymýšlej žádné jiné údaje ani procenta, částky a termíny. Když číslo neznáš, napiš to bez čísla (např. nevím přesně, kolik to bude stát). Nepoužívej čísla slovy (deset procent, dvě miliardy) ani nové procenta či částky. Číslo ze stavu smíš použít jen tak, jak je, a s jeho významem (schodek ≠ úspora). Ekonomická čísla (schodek, dluh, inflace, růst HDP, nezaměstnanost) zmiň jen tehdy, když se vlákno týká rozpočtu, daní, cen nebo ekonomiky; u jiných témat (technologie, jídlo, sport, kultura) je úplně vynech a nepiš žádná čísla. Piš česky s desetinnou čárkou a srozumitelně: schodek 3,3 % HDP, dluh 35 % HDP; nikdy nepiš schodek hdp.",
   "- Buď konkrétní: místo obecných frází uveď konkrétní opatření (co přesně se změní, pro koho). Nikdy nepiš vyhýbavě doufám, sledujeme to, to se uvidí, úřady to dotáhnou.",
   "- Otázka hráče: pokud je hráč_napsal otázka (pole typ = otazka_jak, otazka_proc, otazka_kolik, otazka_kdy, otazka), první věta odpovědi MUSÍ přímo a konkrétně odpovědět na ni. Jak → 1–2 konkrétní kroky (kdo, co). Kolik → číslo ze stavu, nebo poctivě nevím přesně. Proč → konkrétní důvod. Žádné vyhýbavé věty typu doufám, že to úřady dotáhnou, sledujeme to, to se uvidí.",
@@ -38,7 +39,7 @@ function clip(x, n) { return String(x == null ? "" : x).slice(0, n); }
 function buildPrompt(b) {
   const thread = (Array.isArray(b.thread) ? b.thread : []).slice(-8).map((t) => ({ who: clip(t.who, 40), role: clip(t.role, 12), text: clip(t.text, 240) }));
   const replies = (Array.isArray(b.replies) ? b.replies : []).slice(0, 8).map((r) => ({ id: Number(r.id) || 0, jmeno: clip(r.who, 40), role: clip(r.role, 12), skupina: clip(r.grp, 24), drive_rekl: (Array.isArray(r.prev) ? r.prev : []).slice(-2).map((x) => clip(x, 240)), typ: clip(r.typ, 16), podnikatel: !!r.podnikatel }));
-  const o = { platne_zakony_nazvy: clip(b.zakony, 300), zeme: clip(b.country, 40), titul_hrace: clip(b.title, 20), tema_vlakna: clip(b.topic, 60), stav: b.state && typeof b.state === "object" ? b.state : {}, vlakno: thread, hrac_napsal: clip(b.player, 280), replies };
+  const o = { prispevek_hrace: clip(b.post_hrace, 280), platne_zakony_nazvy: clip(b.zakony, 300), zeme: clip(b.country, 40), titul_hrace: clip(b.title, 20), tema_vlakna: clip(b.topic, 60), stav: b.state && typeof b.state === "object" ? b.state : {}, vlakno: thread, hrac_napsal: clip(b.player, 280), replies };
   return JSON.stringify(o);
 }
 async function callModel(model, prompt, ms) {
