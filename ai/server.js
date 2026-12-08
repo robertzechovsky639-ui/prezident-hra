@@ -4,8 +4,10 @@ const http = require("http");
 const KEY = (process.env.GEMINI_API_KEY || "").trim();
 const PORT = parseInt(process.env.PORT || "10000", 10);
 const ORIGINS = (process.env.ALLOW_ORIGINS || "https://prezident-hra.onrender.com").split(",").map((x) => x.trim()).filter(Boolean);
-const MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemma-4-31b-it"];
-const TOTAL_MS = 8000;
+const MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]; // gemma-4-31b-it vyřazena: trvale timeout > 20 s
+const TOTAL_MS = 20000;
+const errs = [];
+function logErr(model, status, msg, ms) { errs.push({ t: new Date().toISOString(), model, status, msg: String(msg || "").slice(0, 300), ms }); if (errs.length > 30) errs.shift(); console.log("AIERR", model, status, ms + "ms", String(msg || "").slice(0, 200)); }
 const MAX_BODY = 12000;
 const IP_PER_MIN = 30, IP_PER_DAY = 1500, GLOBAL_PER_MIN = 200;
 const hits = new Map(); // ip -> {min:[ts], day:[ts]}
@@ -101,7 +103,7 @@ async function generate(b) {
       const pf = postFilter(b, out);
       if (pf.out.length && !pf.bad) return { model: m, replies: pf.out };
       if (pf.out.length && !lastGood) lastGood = { model: m, replies: pf.out };
-    } catch (e) { noteErr(m, e); lastStatus = e && e.status ? e.status : 500; }
+    } catch (e) { noteErr(m, e); lastStatus = e && e.status ? e.status : 500; logErr(m, e && e.status ? e.status : (e && e.name) || "err", (e && (e.body || e.message)) || "", Date.now() - t0); }
   }
   if (lastGood) { const kolik = (Array.isArray(b.replies) ? b.replies : []).some((r) => r && r.typ === "otazka_kolik");
     if (kolik && b.odhad) { const est = String(b.odhad).replace(/^Odhad nákladů opatření k tématu .*? je /, "Odhad nákladů je ").replace(/ \(spočteno ze stavu hry\)\.?$/, "."); lastGood.replies = lastGood.replies.map((o) => (/\d/.test(o.text) ? o : { ...o, text: (o.text + " " + est).trim() })); }
@@ -137,7 +139,7 @@ const srv = http.createServer((req, res) => {
   if (okO) cors(res, origin);
   if (req.method === "OPTIONS") { res.statusCode = okO ? 204 : 403; return res.end(); }
   if (req.url === "/health" || req.url === "/") { if (req.method === "GET") return send(res, 200, { ok: true, key: !!KEY }); }
-  if (req.url === "/stats" && req.method === "GET") { const o = {}; for (const m of MODELS) o[m] = { min: usedMin(m), cool: use[m].coolUntil > Date.now(), day: use[m].dayUntil > Date.now() }; return send(res, 200, o); }
+  if (req.url === "/stats" && req.method === "GET") { const o = {}; for (const m of MODELS) o[m] = { min: usedMin(m), cool: use[m].coolUntil > Date.now(), day: use[m].dayUntil > Date.now() }; o.errors = errs.slice(-15); return send(res, 200, o); }
   if (req.method !== "POST" || req.url !== "/reply") return send(res, 404, { error: "not found" });
   if (!okO) return send(res, 403, { error: "origin" });
   if (!KEY) return send(res, 503, { error: "no key" });
