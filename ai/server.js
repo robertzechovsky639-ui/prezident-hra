@@ -23,6 +23,8 @@ function limited(ip) {
 const SYS = [
   "Jsi scenárista sociální sítě Hlas ve hře Prezident (řízení státu). Hráč je hlava státu; ty píšeš odpovědi vymyšlených účtů na jeho zprávu.",
   "Pravidla:",
+  "- Pole odhad_nakladu je spočtený odhad nákladů. Pokud je vyplněné a hráč se ptá kolik, použij ho v odpovědi jako fakt (číslo nebo procento HDP). Na otázku kolik musí odpověď obsahovat číslo nebo poctivé přesné číslo zatím neznám.",
+  "- Nepřidávej názvy měst ani regionů (např. Lagos), pokud nejsou ve vstupu. U celostátních témat piš o celé zemi.",
   "- Pole prispevek_hrace je příspěvek, který hráč sám zveřejnil a pod kterým běží vlákno. Pokud hrac_napsal je prázdné nebo obecná odpověď, ber otázku z prispevek_hrace. Každá odpověď musí reagovat na to, co hráč v prispevek_hrace napsal; jiná témata (chudoba, inflace, menšiny) do odpovědi nepřidávej, pokud o nich hráč nemluvil.",
   "- Čísla: VSTUP obsahuje pole stav se skutečnými údaji ze hry (schodek_hdp, dluh_hdp, inflace, nezamestnanost, rust_hdp, popularita, platne_zakony) a platné zákony. Používej POUZE tato čísla, nikdy si nevymýšlej žádné jiné údaje ani procenta, částky a termíny. Když číslo neznáš, napiš to bez čísla (např. nevím přesně, kolik to bude stát). Nepoužívej čísla slovy (deset procent, dvě miliardy) ani nové procenta či částky. Číslo ze stavu smíš použít jen tak, jak je, a s jeho významem (schodek ≠ úspora). Ekonomická čísla (schodek, dluh, inflace, růst HDP, nezaměstnanost) zmiň jen tehdy, když se vlákno týká rozpočtu, daní, cen nebo ekonomiky; u jiných témat (technologie, jídlo, sport, kultura) je úplně vynech a nepiš žádná čísla. Piš česky s desetinnou čárkou a srozumitelně: schodek 3,3 % HDP, dluh 35 % HDP; nikdy nepiš schodek hdp.",
   "- Buď konkrétní: místo obecných frází uveď konkrétní opatření (co přesně se změní, pro koho). Nikdy nepiš vyhýbavě doufám, sledujeme to, to se uvidí, úřady to dotáhnou.",
@@ -39,7 +41,7 @@ function clip(x, n) { return String(x == null ? "" : x).slice(0, n); }
 function buildPrompt(b) {
   const thread = (Array.isArray(b.thread) ? b.thread : []).slice(-8).map((t) => ({ who: clip(t.who, 40), role: clip(t.role, 12), text: clip(t.text, 240) }));
   const replies = (Array.isArray(b.replies) ? b.replies : []).slice(0, 8).map((r) => ({ id: Number(r.id) || 0, jmeno: clip(r.who, 40), role: clip(r.role, 12), skupina: clip(r.grp, 24), drive_rekl: (Array.isArray(r.prev) ? r.prev : []).slice(-2).map((x) => clip(x, 240)), typ: clip(r.typ, 16), podnikatel: !!r.podnikatel }));
-  const o = { prispevek_hrace: clip(b.post_hrace, 280), platne_zakony_nazvy: clip(b.zakony, 300), zeme: clip(b.country, 40), titul_hrace: clip(b.title, 20), tema_vlakna: clip(b.topic, 60), stav: b.state && typeof b.state === "object" ? b.state : {}, vlakno: thread, hrac_napsal: clip(b.player, 280), replies };
+  const o = { odhad_nakladu: clip(b.odhad, 300), prispevek_hrace: clip(b.post_hrace, 280), platne_zakony_nazvy: clip(b.zakony, 300), zeme: clip(b.country, 40), titul_hrace: clip(b.title, 20), tema_vlakna: clip(b.topic, 60), stav: b.state && typeof b.state === "object" ? b.state : {}, vlakno: thread, hrac_napsal: clip(b.player, 280), replies };
   return JSON.stringify(o);
 }
 async function callModel(model, prompt, ms) {
@@ -64,6 +66,7 @@ function parseArr(txt) {
 }
 async function generate(b) {
   const prompt = buildPrompt(b); const t0 = Date.now(); let lastStatus = 0;
+  let lastGood = null;
   const want = (Array.isArray(b.replies) ? b.replies : []).slice(0, 8).map((r) => Number(r.id) || 0);
   for (const m of MODELS) {
     const left = TOTAL_MS - (Date.now() - t0); if (left < 1200) break;
@@ -72,10 +75,36 @@ async function generate(b) {
       const arr = parseArr(txt);
       const out = [];
       for (const x of arr) { if (x && want.indexOf(Number(x.id)) >= 0 && typeof x.text === "string") { const t = x.text.replace(/[„“”"]/g, "").replace(/\s+/g, " ").trim().slice(0, 280); if (t.length >= 3) out.push({ id: Number(x.id), text: t }); } }
-      if (out.length) return { model: m, replies: out };
+      const pf = postFilter(b, out);
+      if (pf.out.length && !pf.bad) return { model: m, replies: pf.out };
+      if (pf.out.length && !lastGood) lastGood = { model: m, replies: pf.out };
     } catch (e) { lastStatus = e && e.status ? e.status : 500; }
   }
+  if (lastGood) { const kolik = (Array.isArray(b.replies) ? b.replies : []).some((r) => r && r.typ === "otazka_kolik");
+    if (kolik && b.odhad) { const est = String(b.odhad).replace(/^Odhad nákladů opatření k tématu .*? je /, "Odhad nákladů je ").replace(/ \(spočteno ze stavu hry\)\.?$/, "."); lastGood.replies = lastGood.replies.map((o) => (/\d/.test(o.text) ? o : { ...o, text: (o.text + " " + est).trim() })); }
+    return lastGood; }
+  const kolik2 = (Array.isArray(b.replies) ? b.replies : []).some((r) => r && r.typ === "otazka_kolik");
+  if (kolik2 && b.odhad) { const est = String(b.odhad).replace(/^Odhad nákladů opatření k tématu .*? je /, "Odhad nákladů je ").replace(/ \(spočteno ze stavu hry\)\.?$/, "."); return { model: "sablona", replies: want.map((id) => ({ id, text: est })) }; }
   const err = new Error("no model"); err.status = lastStatus === 429 || lastStatus === 0 ? 429 : 503; throw err;
+}
+
+const ECON_RE = /%|\bHDP\b|inflac|schodek|schodk/i;
+function sents(t) { return String(t).split(/(?<=[.!?…])\s+/).filter((x) => x.trim()); }
+function postFilter(b, out) {
+  const eko = b.eko === true;
+  const ctx = JSON.stringify([b.thread || [], b.player || "", b.post_hrace || ""]).toLowerCase();
+  const kolik = (Array.isArray(b.replies) ? b.replies : []).some((r) => r && r.typ === "otazka_kolik");
+  let bad = false;
+  for (const o of out) {
+    let parts = sents(o.text);
+    if (!eko) parts = parts.filter((x) => !ECON_RE.test(x));
+    parts = parts.map((x) => x.replace(/,?\s*(v|pro)\s+region[uy]?\s+\p{Lu}\p{L}+/gu, (m) => (ctx.indexOf(m.replace(/^,?\s*(v|pro)\s+region[uy]?\s+/u, "").toLowerCase()) >= 0 ? m : "")).replace(/\s+(v|ve)\s+(Lagosu|Praze|Abuja|Abuji)\b/gu, (m, p, c) => (ctx.indexOf(String(c).toLowerCase().slice(0, 4)) >= 0 ? m : "")));
+    let t = parts.join(" ").replace(/\s+/g, " ").replace(/\s+([,.!?])/g, "$1").trim();
+    if (kolik && !/\d/.test(t) && !/nev[ií]m p[řr]esn[ěe]|p[řr]esn[ée] [čc][ií]slo/i.test(t)) bad = true;
+    o.text = t;
+  }
+  out = out.filter((o) => o.text.length >= 3);
+  return { out, bad: bad || !out.length };
 }
 function cors(res, origin) { res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS"); res.setHeader("Access-Control-Allow-Headers", "content-type"); res.setHeader("Access-Control-Max-Age", "86400"); }
 function send(res, code, obj) { res.statusCode = code; res.setHeader("content-type", "application/json; charset=utf-8"); res.end(JSON.stringify(obj)); }
