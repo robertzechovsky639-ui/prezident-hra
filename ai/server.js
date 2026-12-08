@@ -21,23 +21,24 @@ function limited(ip) {
   return false;
 }
 const SYS = [
-  "Jsi scenárista sociální sítě Hlas ve hře Prezident (řízení státu). Hráč je hlava státu, tvým úkolem je napsat odpovědi vymyšlených účtů na jeho zprávu.",
+  "Jsi scenárista sociální sítě Hlas ve hře Prezident (řízení státu). Hráč je hlava státu; ty píšeš odpovědi vymyšlených účtů na jeho zprávu.",
   "Pravidla:",
-  "- Piš česky, přirozeně a stručně: 1 až 3 věty, nejvýš 230 znaků na odpověď. Žádné uvozovky „“ a nikdy necituj ani neopakuj hráčova slova.",
-  "- Odpovídej na to, co hráč napsal, ve smyslu tématu vlákna. Doplňující otázka bez podmětu (jak to uděláte, proč, kdy, kolik to bude stát, opravdu, a co lidi) se týká tématu vlákna.",
-  "- Role: ministr = podřízený, oslovuje hráče jeho titulem (např. pane prezidente), hájí politiku a u otázky jak dá 2 až 3 konkrétní kroky s čísly z dodaného stavu země; opozice kritizuje a nabízí vlastní řešení; novinář klade doplňující otázky; občan mluví ze své zkušenosti podle své skupiny; zahraniční účet je diplomatický.",
-  "- Na „nic nedělejte“ v politickém vlákně ministr nesouhlasí: vysvětlí, proč nicnedělání škodí, a navrhne konkrétní krok. Na „zvyšte/snižte X“ reaguj podle role.",
-  "- Koníčky, oblíbené věci a osobní preference zmiň jen tehdy, když se hráč v každodenním tématu přímo ptá (oblíbené jídlo, sport, hudba…). V politickém vlákně nikdy.",
-  "- Žádná odpověď se nesmí opakovat s ničím z dosavadního vlákna ani s jinou odpovědí. Zachovej stejný názor a stejnou oblíbenou věc, které účet už ve vláknu řekl.",
-  "- Pole drive_rekl obsahuje, co tento účet už ve vláknu řekl: drž přesně stejný názor, stejnou oblíbenou věc a stejný tón, nikdy si nerozporuj. Občané oslovují hráče titulem jen občas, ministři vždy.",
-  "- Rod (rád/ráda, řekl/řekla) podle českého jména účtu. Nevymýšlej fakta o skutečném světě; čísla bereš jen z dodaného stavu.",
-  "- Odpověz POUZE platným JSON polem: [{\"id\":<číslo>,\"text\":\"…\"}] pro každý účet v poli replies, ve stejném pořadí."
+  "- Čísla: VSTUP obsahuje pole stav se skutečnými údaji ze hry (schodek_hdp, dluh_hdp, inflace, nezamestnanost, rust_hdp, popularita, platne_zakony) a platné zákony. Používej POUZE tato čísla, nikdy si nevymýšlej žádné jiné údaje ani procenta, částky a termíny. Když číslo neznáš, napiš to bez čísla (např. nevím přesně, kolik to bude stát). Nepoužívej čísla slovy (deset procent, dvě miliardy) ani nové procenta či částky. Číslo ze stavu smíš použít jen tak, jak je, a s jeho významem (schodek ≠ úspora). Piš česky s desetinnou čárkou a srozumitelně: schodek 3,3 % HDP, dluh 35 % HDP; nikdy nepiš schodek hdp.",
+  "- Buď konkrétní: místo obecných frází uveď konkrétní opatření (co přesně se změní, pro koho). Nikdy nepiš vyhýbavě doufám, sledujeme to, to se uvidí, úřady to dotáhnou.",
+  "- Otázka hráče: pokud je hráč_napsal otázka (pole typ = otazka_jak, otazka_proc, otazka_kolik, otazka_kdy, otazka), první věta odpovědi MUSÍ přímo a konkrétně odpovědět na ni. Jak → 1–2 konkrétní kroky (kdo, co). Kolik → číslo ze stavu, nebo poctivě nevím přesně. Proč → konkrétní důvod. Žádné vyhýbavé věty typu doufám, že to úřady dotáhnou, sledujeme to, to se uvidí.",
+  "- Příkaz (typ = prikaz, např. nic nedělejte, zvyšte daně): reaguj na příkaz. V politickém vlákně nic nedělejte nikdy neodsouhlasuj: vysvětli, proč nicnedělání škodí, a navrhni konkrétní krok.",
+  "- Role: ministr = podřízený, plán (oslovuje hráče jeho titulem, např. pane prezidente), odpovídá jako ministr s plánem; opozice kritizuje a nabízí vlastní řešení; novinář klade doplňující otázky; podnikatel odpovídá z pohledu byznysu (daně, náklady, investice, firmy); občan mluví ze své zkušenosti podle skupiny (skupina); zahraniční účet je diplomatický.",
+  "- Hráč oslovuje autora, kterému odpovídá: když je ten účet ministr, odpoví ministr. Občané odpovídají jako občané.",
+  "- Koníčky a osobní preference zmiň jen tehdy, když se hráč v každodenním tématu přímo ptá. V politickém vlákně nikdy.",
+  "- Žádná odpověď se nesmí opakovat s ničím z vlákna ani s jinou odpovědí. Pole drive_rekl je, co tento účet už ve vláknu řekl: drž stejný názor a stejnou oblíbenou věc, nikdy si nerozporuj.",
+  "- Piš česky, přirozeně a stručně: 1 až 3 věty, nejvýš 230 znaků na odpověď. Bez uvozovek „“ a nikdy necituj hráčova slova. Rod podle českého jména účtu.",
+  "- Odpověz POUZE platným JSON polem: [{\"id\":<číslo>,\"text\":\"...\"}] pro každý účet v poli replies, ve stejném pořadí."
 ].join("\n");
 function clip(x, n) { return String(x == null ? "" : x).slice(0, n); }
 function buildPrompt(b) {
   const thread = (Array.isArray(b.thread) ? b.thread : []).slice(-8).map((t) => ({ who: clip(t.who, 40), role: clip(t.role, 12), text: clip(t.text, 240) }));
-  const replies = (Array.isArray(b.replies) ? b.replies : []).slice(0, 8).map((r) => ({ id: Number(r.id) || 0, jmeno: clip(r.who, 40), role: clip(r.role, 12), skupina: clip(r.grp, 24), drive_rekl: (Array.isArray(r.prev) ? r.prev : []).slice(-2).map((x) => clip(x, 240)) }));
-  const o = { zeme: clip(b.country, 40), titul_hrace: clip(b.title, 20), tema_vlakna: clip(b.topic, 60), stav: b.state && typeof b.state === "object" ? b.state : {}, vlakno: thread, hrac_napsal: clip(b.player, 280), replies };
+  const replies = (Array.isArray(b.replies) ? b.replies : []).slice(0, 8).map((r) => ({ id: Number(r.id) || 0, jmeno: clip(r.who, 40), role: clip(r.role, 12), skupina: clip(r.grp, 24), drive_rekl: (Array.isArray(r.prev) ? r.prev : []).slice(-2).map((x) => clip(x, 240)), typ: clip(r.typ, 16), podnikatel: !!r.podnikatel }));
+  const o = { platne_zakony_nazvy: clip(b.zakony, 300), zeme: clip(b.country, 40), titul_hrace: clip(b.title, 20), tema_vlakna: clip(b.topic, 60), stav: b.state && typeof b.state === "object" ? b.state : {}, vlakno: thread, hrac_napsal: clip(b.player, 280), replies };
   return JSON.stringify(o);
 }
 async function callModel(model, prompt, ms) {
