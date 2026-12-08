@@ -29,13 +29,14 @@ const SYS = [
   "- Na „nic nedělejte“ v politickém vlákně ministr nesouhlasí: vysvětlí, proč nicnedělání škodí, a navrhne konkrétní krok. Na „zvyšte/snižte X“ reaguj podle role.",
   "- Koníčky, oblíbené věci a osobní preference zmiň jen tehdy, když se hráč v každodenním tématu přímo ptá (oblíbené jídlo, sport, hudba…). V politickém vlákně nikdy.",
   "- Žádná odpověď se nesmí opakovat s ničím z dosavadního vlákna ani s jinou odpovědí. Zachovej stejný názor a stejnou oblíbenou věc, které účet už ve vláknu řekl.",
+  "- Pole drive_rekl obsahuje, co tento účet už ve vláknu řekl: drž přesně stejný názor, stejnou oblíbenou věc a stejný tón, nikdy si nerozporuj. Občané oslovují hráče titulem jen občas, ministři vždy.",
   "- Rod (rád/ráda, řekl/řekla) podle českého jména účtu. Nevymýšlej fakta o skutečném světě; čísla bereš jen z dodaného stavu.",
   "- Odpověz POUZE platným JSON polem: [{\"id\":<číslo>,\"text\":\"…\"}] pro každý účet v poli replies, ve stejném pořadí."
 ].join("\n");
 function clip(x, n) { return String(x == null ? "" : x).slice(0, n); }
 function buildPrompt(b) {
   const thread = (Array.isArray(b.thread) ? b.thread : []).slice(-8).map((t) => ({ who: clip(t.who, 40), role: clip(t.role, 12), text: clip(t.text, 240) }));
-  const replies = (Array.isArray(b.replies) ? b.replies : []).slice(0, 8).map((r) => ({ id: Number(r.id) || 0, jmeno: clip(r.who, 40), role: clip(r.role, 12), skupina: clip(r.grp, 24), nazor: clip(r.stance, 8) }));
+  const replies = (Array.isArray(b.replies) ? b.replies : []).slice(0, 8).map((r) => ({ id: Number(r.id) || 0, jmeno: clip(r.who, 40), role: clip(r.role, 12), skupina: clip(r.grp, 24), drive_rekl: (Array.isArray(r.prev) ? r.prev : []).slice(-2).map((x) => clip(x, 240)) }));
   const o = { zeme: clip(b.country, 40), titul_hrace: clip(b.title, 20), tema_vlakna: clip(b.topic, 60), stav: b.state && typeof b.state === "object" ? b.state : {}, vlakno: thread, hrac_napsal: clip(b.player, 280), replies };
   return JSON.stringify(o);
 }
