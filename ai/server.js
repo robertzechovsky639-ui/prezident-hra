@@ -7,7 +7,7 @@ const ORIGINS = (process.env.ALLOW_ORIGINS || "https://prezident-hra.onrender.co
 const MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemma-4-31b-it"];
 const TOTAL_MS = 8000;
 const MAX_BODY = 12000;
-const IP_PER_MIN = 12, IP_PER_DAY = 300, GLOBAL_PER_MIN = 40;
+const IP_PER_MIN = 30, IP_PER_DAY = 1500, GLOBAL_PER_MIN = 200;
 const hits = new Map(); // ip -> {min:[ts], day:[ts]}
 let gl = [];
 function limited(ip) {
@@ -50,7 +50,7 @@ async function callModel(model, prompt, ms) {
     ? { contents: [{ role: "user", parts: [{ text: SYS + "\n\nVSTUP:\n" + prompt }] }], generationConfig: { temperature: 0.9, maxOutputTokens: 1200 } }
     : { systemInstruction: { parts: [{ text: SYS }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.9, maxOutputTokens: 1200, responseMimeType: "application/json" } };
   const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
-  if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+  if (!r.ok) { let body = ""; try { body = await r.text(); } catch {} const e = new Error("HTTP " + r.status); e.status = r.status; e.body = body; throw e; }
   const j = await r.json();
   const parts = j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || [];
   const txt = parts.map((p) => (p.thought ? "" : p.text || "")).join("");
@@ -64,11 +64,34 @@ function parseArr(txt) {
   if (!Array.isArray(arr)) throw new Error("not array");
   return arr;
 }
+
+// sledování limitů modelů (free): Flash Lite 15/min, Gemma 30/min; denní limity neznáme, učíme se z 429
+const LIM = { "gemini-3.5-flash-lite": 14, "gemini-3.1-flash-lite": 14, "gemma-4-31b-it": 28 };
+const use = {}; for (const m of MODELS) use[m] = { min: [], coolUntil: 0, dayUntil: 0 };
+let rr = 0;
+function usedMin(m) { const u = use[m]; const now = Date.now(); u.min = u.min.filter((t) => now - t < 60000); return u.min.length; }
+function pickModels() {
+  const now = Date.now(); const n = MODELS.length; const order = [];
+  for (let i = 0; i < n; i++) order.push(MODELS[(rr + i) % n]);
+  rr = (rr + 1) % n;
+  const free = order.filter((m) => use[m].dayUntil < now && use[m].coolUntil < now && usedMin(m) < LIM[m]);
+  const later = order.filter((m) => free.indexOf(m) < 0 && use[m].dayUntil < now);
+  return free.concat(later); // volné napřed, pak ty v minutovém chlazení, denně vyčerpané vynecháme
+}
+function noteErr(m, e) {
+  const now = Date.now(); const u = use[m];
+  if (e && e.status === 429) {
+    const b = String(e.body || "");
+    if (/PerDay|per day|daily/i.test(b)) u.dayUntil = now + 3600000 * 6; else u.coolUntil = now + 20000;
+  } else if (e && (e.status === 500 || e.status === 503)) u.coolUntil = now + 5000;
+}
+function allDaily() { const now = Date.now(); return MODELS.every((m) => use[m].dayUntil > now); }
 async function generate(b) {
   const prompt = buildPrompt(b); const t0 = Date.now(); let lastStatus = 0;
   let lastGood = null;
   const want = (Array.isArray(b.replies) ? b.replies : []).slice(0, 8).map((r) => Number(r.id) || 0);
-  for (const m of MODELS) {
+  for (const m of pickModels()) {
+    use[m].min.push(Date.now());
     const left = TOTAL_MS - (Date.now() - t0); if (left < 1200) break;
     try {
       const txt = await callModel(m, prompt, left);
@@ -78,14 +101,14 @@ async function generate(b) {
       const pf = postFilter(b, out);
       if (pf.out.length && !pf.bad) return { model: m, replies: pf.out };
       if (pf.out.length && !lastGood) lastGood = { model: m, replies: pf.out };
-    } catch (e) { lastStatus = e && e.status ? e.status : 500; }
+    } catch (e) { noteErr(m, e); lastStatus = e && e.status ? e.status : 500; }
   }
   if (lastGood) { const kolik = (Array.isArray(b.replies) ? b.replies : []).some((r) => r && r.typ === "otazka_kolik");
     if (kolik && b.odhad) { const est = String(b.odhad).replace(/^Odhad nákladů opatření k tématu .*? je /, "Odhad nákladů je ").replace(/ \(spočteno ze stavu hry\)\.?$/, "."); lastGood.replies = lastGood.replies.map((o) => (/\d/.test(o.text) ? o : { ...o, text: (o.text + " " + est).trim() })); }
     return lastGood; }
   const kolik2 = (Array.isArray(b.replies) ? b.replies : []).some((r) => r && r.typ === "otazka_kolik");
   if (kolik2 && b.odhad) { const est = String(b.odhad).replace(/^Odhad nákladů opatření k tématu .*? je /, "Odhad nákladů je ").replace(/ \(spočteno ze stavu hry\)\.?$/, "."); return { model: "sablona", replies: want.map((id) => ({ id, text: est })) }; }
-  const err = new Error("no model"); err.status = lastStatus === 429 || lastStatus === 0 ? 429 : 503; throw err;
+  const err = new Error("no model"); err.status = lastStatus === 429 || lastStatus === 0 ? 429 : 503; err.daily = allDaily(); throw err;
 }
 
 const ECON_RE = /%|\bHDP\b|inflac|schodek|schodk|\bdluh/i;
@@ -114,6 +137,7 @@ const srv = http.createServer((req, res) => {
   if (okO) cors(res, origin);
   if (req.method === "OPTIONS") { res.statusCode = okO ? 204 : 403; return res.end(); }
   if (req.url === "/health" || req.url === "/") { if (req.method === "GET") return send(res, 200, { ok: true, key: !!KEY }); }
+  if (req.url === "/stats" && req.method === "GET") { const o = {}; for (const m of MODELS) o[m] = { min: usedMin(m), cool: use[m].coolUntil > Date.now(), day: use[m].dayUntil > Date.now() }; return send(res, 200, o); }
   if (req.method !== "POST" || req.url !== "/reply") return send(res, 404, { error: "not found" });
   if (!okO) return send(res, 403, { error: "origin" });
   if (!KEY) return send(res, 503, { error: "no key" });
@@ -127,7 +151,7 @@ const srv = http.createServer((req, res) => {
     let b; try { b = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return send(res, 400, { error: "json" }); }
     if (!b || !Array.isArray(b.replies) || !b.replies.length) return send(res, 400, { error: "replies" });
     try { const r = await generate(b); send(res, 200, r); }
-    catch (e) { send(res, e && e.status === 429 ? 429 : 503, { error: "ai" }); }
+    catch (e) { send(res, e && e.status === 429 ? 429 : 503, { error: "ai", daily: !!(e && e.daily) }); }
   });
 });
 srv.listen(PORT, () => console.log("prezident-hra-ai listening on " + PORT));
