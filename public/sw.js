@@ -1,6 +1,6 @@
 // network-first service worker: always fresh when online, works offline from the last copy
-const CACHE = "prezident-136f26bad8";
-const CORE = ["./", "index.html", "app.js?v=136f26bad8", "manifest.json", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "favicon.png"];
+const CACHE = "prezident-345a45f1ca";
+const CORE = ["./", "index.html", "app.js?v=345a45f1ca", "manifest.json", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "favicon.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", (e) => {
