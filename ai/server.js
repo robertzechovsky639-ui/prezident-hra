@@ -151,7 +151,7 @@ const srv = http.createServer((req, res) => {
     let b; try { b = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return send(res, 400, { error: "json" }); }
     if (!b || !Array.isArray(b.replies) || !b.replies.length) return send(res, 400, { error: "replies" });
     try { const r = await generate(b); send(res, 200, r); }
-    catch (e) { send(res, e && e.status === 429 ? 429 : 503, { error: "ai", daily: !!(e && e.daily) }); }
+    catch (e) { send(res, 200, { replies: [], error: "ai", retry: !(e && e.daily), daily: !!(e && e.daily) }); }
   });
 });
 srv.listen(PORT, () => console.log("prezident-hra-ai listening on " + PORT));
