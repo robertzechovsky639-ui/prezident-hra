@@ -41,7 +41,7 @@ function clip(x, n) { return String(x == null ? "" : x).slice(0, n); }
 function buildPrompt(b) {
   const thread = (Array.isArray(b.thread) ? b.thread : []).slice(-8).map((t) => ({ who: clip(t.who, 40), role: clip(t.role, 12), text: clip(t.text, 240) }));
   const replies = (Array.isArray(b.replies) ? b.replies : []).slice(0, 8).map((r) => ({ id: Number(r.id) || 0, jmeno: clip(r.who, 40), role: clip(r.role, 12), skupina: clip(r.grp, 24), drive_rekl: (Array.isArray(r.prev) ? r.prev : []).slice(-2).map((x) => clip(x, 240)), typ: clip(r.typ, 16), podnikatel: !!r.podnikatel }));
-  const o = { odhad_nakladu: clip(b.odhad, 300), prispevek_hrace: clip(b.post_hrace, 280), platne_zakony_nazvy: clip(b.zakony, 300), zeme: clip(b.country, 40), titul_hrace: clip(b.title, 20), tema_vlakna: clip(b.topic, 60), stav: b.state && typeof b.state === "object" ? b.state : {}, vlakno: thread, hrac_napsal: clip(b.player, 280), replies };
+  const o = { odhad_nakladu: clip(b.odhad, 300), prispevek_hrace: clip(b.post_hrace, 280), platne_zakony_nazvy: clip(b.zakony, 300), zeme: clip(b.country, 40), titul_hrace: clip(b.title, 20), tema_vlakna: clip(b.topic, 60), stav: b.eko === true && b.state && typeof b.state === "object" ? b.state : {}, platne_zakony_jen_pro_ekonomiku: b.eko === true, vlakno: thread, hrac_napsal: clip(b.player, 280), replies };
   return JSON.stringify(o);
 }
 async function callModel(model, prompt, ms) {
@@ -88,7 +88,7 @@ async function generate(b) {
   const err = new Error("no model"); err.status = lastStatus === 429 || lastStatus === 0 ? 429 : 503; throw err;
 }
 
-const ECON_RE = /%|\bHDP\b|inflac|schodek|schodk/i;
+const ECON_RE = /%|\bHDP\b|inflac|schodek|schodk|\bdluh/i;
 function sents(t) { return String(t).split(/(?<=[.!?…])\s+/).filter((x) => x.trim()); }
 function postFilter(b, out) {
   const eko = b.eko === true;
